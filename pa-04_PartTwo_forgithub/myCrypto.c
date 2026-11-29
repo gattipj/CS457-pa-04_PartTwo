@@ -838,8 +838,35 @@ void MSG2_receive( FILE *log , int fd , const myKey_t *Ka , myKey_t *Ks, char **
 size_t MSG3_new( FILE *log , uint8_t **msg3 , const size_t lenTktCipher , const uint8_t *tktCipher,  
                    const Nonce_t *Na2 )
 {
+    //  Check agains any NULL pointers in the arguments
+    if ( !log || !msg3 || !lenTktCipher || !tktCipher || !Na2) {
+        fprintf( log , "One or more NULL pointers in arguments in MSG3_new() "
+                       "... EXITING\n" );
+        fflush( log ) ;  fclose( log ) ;
+        exitError( "NULL pointers in arguments in MSG3_new()" );
+    }
 
-    size_t    LenMsg3 ;
+    size_t    LenMsg3 = 0 ;
+
+    // Create message 3
+    memcpy(&plaintext[LenMsg3], &lenTktCipher, LENSIZE);
+    LenMsg3 += LENSIZE;
+    memcpy(&plaintext[LenMsg3], tktCipher, lenTktCipher);
+    LenMsg3 += lenTktCipher;
+    memcpy(&plaintext[LenMsg3], Na2, NONCELEN);
+    LenMsg3 += NONCELEN;
+
+    // allocate memory for Message 3 (This must be done for the memory allocation in amal to work)
+    *msg3 = malloc(LenMsg3);
+    if (!(*msg3)) {
+        fprintf( log , "Out of Memory allocating %lu bytes for msg3 in MSG3_new() "
+                       "... EXITING\n" , LenMsg3 );
+        fflush( log ) ;  fclose( log ) ;
+        exitError( "Out of Memory allocating msg3 in MSG3_new()" );
+    }
+    memset(*msg3, 0, LenMsg3);
+
+    memcpy(*msg3, &plaintext, LenMsg3);
 
     fprintf( log , "The following MSG3 ( %lu bytes ) has been created by "
                    "MSG3_new ():\n" , LenMsg3 ) ;
@@ -857,25 +884,83 @@ size_t MSG3_new( FILE *log , uint8_t **msg3 , const size_t lenTktCipher , const 
 // The value of Kb is set by the caller
 // The buffer for IDA is to be allocated here into *IDa
 
-/* void MSG3_receive( FILE *log , int fd , const myKey_t *Kb , myKey_t *Ks , char **IDa , Nonce_t *Na2 )
+void MSG3_receive( FILE *log , int fd , const myKey_t *Kb , myKey_t *Ks , char **IDa , Nonce_t *Na2 )
 {
+    //  Check agains any NULL pointers in the arguments
+    if (!log || fd < 0 || !Kb || !Ks || !IDa || !Na2) {
+        fprintf( log , "One or more NULL pointers in arguments in MSG3_receive() "
+                       "... EXITING\n" );
+        fflush( log ) ;  fclose( log ) ;
+        exitError( "NULL pointers in arguments in MSG3_receive()" );
+    }
 
+    size_t lenTktCipher = 0, lenTktPlain = 0, LenIDa = 0;
 
+    // Get the msg3 from the file descriptor
+    // lenTktCipher
+    if (read(fd, &lenTktCipher, LENSIZE) != LENSIZE)
+    {
+        fprintf( log , "Unable to receive all %zu bytes of the lenTktCipher "
+                       "in MSG3_receive() ... EXITING\n", LENSIZE);
+        
+        fflush( log ) ;  fclose( log ) ;   
+        exitError( "Unable to receive all bytes of the lenTktCipher in MSG3_receive()" );
+    }
+    // TktCipher
+    if (read(fd, ciphertext, lenTktCipher) != lenTktCipher)
+    {
+        fprintf( log , "Unable to receive all %zu bytes of the TktCipher "
+                       "in MSG3_receive() ... EXITING\n", lenTktCipher);
+        
+        fflush( log ) ;  fclose( log ) ;   
+        exitError( "Unable to receive all bytes of the TktCipher in MSG3_receive()" );
+    }
+    // Na2
+    if (read(fd, Na2, NONCELEN) != NONCELEN)
+    {
+        fprintf( log , "Unable to receive all %zu bytes of the Na2 "
+                       "in MSG3_receive() ... EXITING\n", NONCELEN);
+        
+        fflush( log ) ;  fclose( log ) ;   
+        exitError( "Unable to receive all bytes of the Na2 in MSG3_receive()" );
+    }
 
     fprintf( log ,"The following Encrypted TktCipher ( %lu bytes ) was received by MSG3_receive()\n" 
-                 , ....  );
+                 , lenTktCipher  );
     BIO_dump_indent_fp( log , ciphertext , lenTktCipher , 4 ) ;   fprintf( log , "\n");
     fflush( log ) ;
 
+    // Decrypt the Ticket
+    decrypt(ciphertext, lenTktCipher, Kb->key, Kb->iv, decryptext);
+    uint8_t *tktdecrypted = decryptext; // The decrypted ticket
 
+    // Ks
+    memcpy(Ks, &tktdecrypted[lenTktPlain], KEYSIZE);
+    lenTktPlain += KEYSIZE;
+
+    // Len IDa
+    memcpy(&LenIDa, &tktdecrypted[lenTktPlain], LENSIZE);
+    lenTktPlain += LENSIZE;
+
+    // Allocate memory for ID_A ... But on failure to allocate memory: 
+    *IDa = malloc(LenIDa + 1);
+    if (!*IDa) {
+        fprintf( log , "Out of Memory allocating %lu bytes for IDa in MSG3_receive() "
+                       "... EXITING\n" , LenIDa );
+        fflush( log ) ;  fclose( log ) ;
+        exitError( "Out of Memory allocating IDa in MSG3_receive()" );
+    }
+
+    // IDa
+    memcpy(*IDa, &tktdecrypted[lenTktPlain], LenIDa);
+    (*IDa)[LenIDa] = '\0';
+    lenTktPlain += LenIDa;
 
     fprintf( log ,"Here is the Decrypted Ticket ( %lu bytes ) in MSG3_receive():\n" , lenTktPlain ) ;
-    BIO_dump_indent_fp( log , decryptext , ..... , 4 ) ;   fprintf( log , "\n");
+    BIO_dump_indent_fp( log , decryptext , lenTktPlain , 4 ) ;   fprintf( log , "\n");
     fflush( log ) ;
 
-
-
-} */
+}
 
 //-----------------------------------------------------------------------------
 // Build a new Message #4 from Basim to Amal

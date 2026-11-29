@@ -193,6 +193,25 @@ int main ( int argc , char * argv[] )
     fprintf( log , "         MSG3 New\n");
     BANNER( log ) ;
 
+    size_t LenMsg3;
+    uint8_t  *msg3 = malloc(LenMsg3);
+
+    // This is here so formatting is correct
+    fprintf(log, "Amal is sending this to Basim in Message 3:\n");
+    fprintf(log, "    Na2 in Message 3:\n");
+    BIO_dump_indent_fp(log, Na2, NONCELEN, 4);
+    fprintf(log, "\n");
+    fflush(log);
+
+    LenMsg3 = MSG3_new( log , &msg3 , lentktCipher , tktCipher , &Na2 ) ;
+
+    // Send MSG3 to Basim
+    write(fd_A2B, msg3, LenMsg3);
+    fprintf(log, "Amal Sent the Message 3 ( %lu bytes ) to Basim\n\n", LenMsg3);
+    fflush(log);
+
+    free(msg3);
+
     //*************************************
     // Receive   & Process Message 4
     //*************************************
