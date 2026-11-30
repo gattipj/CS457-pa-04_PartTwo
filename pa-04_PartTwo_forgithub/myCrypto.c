@@ -970,23 +970,42 @@ void MSG3_receive( FILE *log , int fd , const myKey_t *Kb , myKey_t *Ks , char *
 
 // Returns the size of Message #4 after being encrypted by Ks in bytes
 
-/* size_t  MSG4_new( FILE *log , uint8_t **msg4, const myKey_t *Ks , Nonce_t *fNa2 , Nonce_t *Nb )
+size_t  MSG4_new( FILE *log , uint8_t **msg4, const myKey_t *Ks , Nonce_t *fNa2 , Nonce_t *Nb )
 {
 
+    //  Check agains any NULL pointers in the arguments
+    if ( !log || !msg4 || !Ks || !fNa2 || !Nb ) {
+        fprintf( log , "One or more NULL pointers in arguments in MSG4_new() "
+                       "... EXITING\n" );
+        fflush( log ) ;  fclose( log ) ;
+        exitError( "NULL pointers in arguments in MSG4_new()" );
+    }
+
     size_t LenMsg4 ;
+    size_t LenMsg4E;
 
     // Construct MSG4 Plaintext = { f(Na2)  ||  Nb }
     // Use the global scratch buffer plaintext[] for MSG4 plaintext and fill it in with component values
-
+    memcpy(&plaintext[LenMsg4], fNa2, NONCELEN);
+    LenMsg4 += NONCELEN;
+    memcpy(&plaintext[LenMsg4], Nb, LENSIZE);
+    LenMsg4 += NONCELEN;
 
     // Now, encrypt MSG4 plaintext using the session key Ks;
     // Use the global scratch buffer ciphertext[] to collect the result. Make sure it fits.
 
+    LenMsg4E = encrypt(plaintext, LenMsg4, Ks, NULL, ciphertext2);
+
     // Now allocate a buffer for the caller, and copy the encrypted MSG4 to it
-    *msg4 = malloc( .... ) ;
+    *msg4 = malloc( sizeof(char) * LenMsg4E ) ;
 
-
-
+    if (!(*msg4)) {
+        fprintf( log , "Out of Memory allocating %lu bytes for msg4 in MSG4_new() "
+                       "... EXITING\n" , LenMsg4E );
+        fflush( log ) ;  fclose( log ) ;
+        exitError( "Out of Memory allocating msg4 in MSG4_new()" );
+    }
+    memcpy(*msg4, &ciphertext2, LenMsg4E);
     
     fprintf( log , "The following Encrypted MSG4 ( %lu bytes ) has been"
                    " created by MSG4_new ():  \n" , LenMsg4 ) ;
@@ -995,7 +1014,7 @@ void MSG3_receive( FILE *log , int fd , const myKey_t *Kb , myKey_t *Ks , char *
     return LenMsg4 ;
     
 
-} */
+}
 
 //-----------------------------------------------------------------------------
 // Receive Message #4 by Amal from Basim
