@@ -220,6 +220,33 @@ int main ( int argc , char * argv[] )
     fprintf( log , "         MSG4 Receive\n");
     BANNER( log ) ;
 
+    Nonce_t rcvd_fNa2;
+    Nonce_t Nb;
+    MSG4_receive(log, fd_B2A, &Ks, &rcvd_fNa2, &Nb);
+
+    Nonce_t fNa2;
+    fNonce(fNa2, Na2);
+    fprintf(log, "Amal is expecting back this f( Na2 ) in MSG4:\n");
+    BIO_dump_indent_fp(log, &fNa2, NONCELEN, 4);
+    fprintf(log, "\n");
+    fflush(log);
+
+    // rcvd_fNa2
+    fprintf(log, "Basim returned the following f( Na2 )");
+    if (rcvd_fNa2[0] == fNa2[0])
+        fprintf(log, "   >>>> VALID\n");
+    else
+        fprintf(log, "   >>>> INVALID\n");
+    BIO_dump_indent_fp(log, &rcvd_fNa2, NONCELEN, 4);
+    fprintf(log, "\n");
+    fflush(log);
+
+    // Nb
+    fprintf(log, "Amal also received this Nb :\n");
+    BIO_dump_indent_fp(log, &Nb, NONCELEN, 4);
+    fprintf(log, "\n");
+    fflush(log);
+
     //*************************************
     // Construct & Send    Message 5
     //*************************************
@@ -228,6 +255,23 @@ int main ( int argc , char * argv[] )
     fprintf( log , "         MSG5 New\n");
     BANNER( log ) ;
 
+    uint8_t *msg5 = NULL;
+    size_t LenMsg5 = 0;
+    Nonce_t fNb;
+    fNonce(fNb, Nb);
+
+    fprintf(log, "Amal is sending this f( Nb ) in MSG5:\n");
+    BIO_dump_indent_fp(log, fNb, NONCELEN, 4);
+    fprintf(log, "\n"); fflush(log);
+
+    LenMsg5 = MSG5_new(log, &msg5, &Ks, &fNb);
+
+    // Send MSG5 to Basim via pipe
+    write(fd_A2B, msg5, LenMsg5);
+    fprintf(log, "Amal sent Message 5 ( %lu bytes ) to Basim\n", LenMsg5);
+    fflush(log);
+
+    free(msg5);
 
     //*************************************   
     // Final Clean-Up

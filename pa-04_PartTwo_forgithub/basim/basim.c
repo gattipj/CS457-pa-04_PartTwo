@@ -68,7 +68,7 @@ int main ( int argc , char * argv[] )
     fprintf( log , "Starting Basim\n"  ) ;
     BANNER( log ) ;
 
-    fprintf( log , "\n<readFrom Amal> FD=%d , <sendTo Amal> FD=%d\n\n" , fd_A2B , fd_B2A );
+    fprintf( log , "\n<readFr. Amal> FD=%d , <sendTo Amal> FD=%d\n\n" , fd_A2B , fd_B2A );
 
     // Get Basim's master keys with the KDC
     myKey_t   Kb ;    // Basim's master key with the KDC    
@@ -144,6 +144,30 @@ int main ( int argc , char * argv[] )
     fprintf( log , "         MSG4 New\n");
     BANNER( log ) ;
 
+    uint8_t *msg4;
+    Nonce_t fNa2;
+    fNonce(fNa2, Na2);
+
+    // fNa2
+    fprintf(log, "Basim is sending this f( Na2 ) in MSG4:\n");
+    BIO_dump_indent_fp(log, fNa2, NONCELEN, 4);
+    fprintf(log, "\n"); fflush(log);
+
+    // Nb
+    fprintf(log, "Basim is sending this nonce Nb in MSG4:\n");
+    BIO_dump_indent_fp(log, Nb, NONCELEN, 4);
+    fprintf(log, "\n"); fflush(log);
+
+    size_t LenMsg4 = MSG4_new(log, &msg4, &Ks, &fNa2, &Nb);
+
+    // Send MSG4 to Amal... size FIRST.
+    write(fd_B2A, &LenMsg4, LENSIZE);
+    write(fd_B2A, msg4, LenMsg4);
+    fprintf(log, "Basim Sent the above MSG4 to Amal\n\n");
+    fflush(log);
+
+    free(msg4);
+
     //*************************************
     // Receive   & Process Message 5
     //*************************************
@@ -151,6 +175,29 @@ int main ( int argc , char * argv[] )
     BANNER( log ) ;
     fprintf( log , "         MSG5 Receive\n");
     BANNER( log ) ;
+
+    Nonce_t fNb;
+    Nonce_t rcvd_fNb;
+    fNonce(fNb, Nb);
+
+    // Expected fNb
+    fNonce(fNa2, Na2);
+    fprintf(log, "Basim is expecting back this f( Nb ) in MSG5:\n");
+    BIO_dump_indent_fp(log, &fNb, NONCELEN, 4);
+    fprintf(log, "\n");
+    fflush(log);
+
+    MSG5_receive(log, fd_A2B, &Ks, &rcvd_fNb);
+
+    // rcvd_fNb
+    fprintf(log, "Basim received Message 5 from Amal with this f( Nb ):");
+    if (rcvd_fNb[0] == fNb[0])
+        fprintf(log, " >>>> VALID\n");
+    else
+        fprintf(log, " >>>> INVALID\n");
+    BIO_dump_indent_fp(log, &rcvd_fNb, NONCELEN, 4);
+    fprintf(log, "\n");
+    fflush(log);
 
     //*************************************   
     // Final Clean-Up

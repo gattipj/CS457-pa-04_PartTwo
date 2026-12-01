@@ -981,23 +981,23 @@ size_t  MSG4_new( FILE *log , uint8_t **msg4, const myKey_t *Ks , Nonce_t *fNa2 
         exitError( "NULL pointers in arguments in MSG4_new()" );
     }
 
-    size_t LenMsg4 ;
-    size_t LenMsg4E;
+    size_t LenMsg4 = 0;
+    size_t LenMsg4E = 0;
 
     // Construct MSG4 Plaintext = { f(Na2)  ||  Nb }
     // Use the global scratch buffer plaintext[] for MSG4 plaintext and fill it in with component values
     memcpy(&plaintext[LenMsg4], fNa2, NONCELEN);
     LenMsg4 += NONCELEN;
-    memcpy(&plaintext[LenMsg4], Nb, LENSIZE);
+    memcpy(&plaintext[LenMsg4], Nb, NONCELEN);
     LenMsg4 += NONCELEN;
 
     // Now, encrypt MSG4 plaintext using the session key Ks;
     // Use the global scratch buffer ciphertext[] to collect the result. Make sure it fits.
 
-    LenMsg4E = encrypt(plaintext, LenMsg4, Ks, NULL, ciphertext2);
+    LenMsg4E = encrypt(plaintext, LenMsg4, Ks->key, Ks->iv, ciphertext2);
 
     // Now allocate a buffer for the caller, and copy the encrypted MSG4 to it
-    *msg4 = malloc( sizeof(char) * LenMsg4E ) ;
+    *msg4 = malloc( sizeof(uint8_t) * LenMsg4E ) ;
 
     if (!(*msg4)) {
         fprintf( log , "Out of Memory allocating %lu bytes for msg4 in MSG4_new() "
@@ -1005,15 +1005,14 @@ size_t  MSG4_new( FILE *log , uint8_t **msg4, const myKey_t *Ks , Nonce_t *fNa2 
         fflush( log ) ;  fclose( log ) ;
         exitError( "Out of Memory allocating msg4 in MSG4_new()" );
     }
-    memcpy(*msg4, &ciphertext2, LenMsg4E);
+    memcpy(*msg4, ciphertext2, LenMsg4E);
     
     fprintf( log , "The following Encrypted MSG4 ( %lu bytes ) has been"
-                   " created by MSG4_new ():  \n" , LenMsg4 ) ;
-    BIO_dump_indent_fp( log , *msg4 , ... ) ;
+                   " created by MSG4_new ():  \n" , LenMsg4E ) ;
+    BIO_dump_indent_fp( log , *msg4 , LenMsg4E, 4 ) ;
+    fprintf(log, "\n"); fflush(log);
 
-    return LenMsg4 ;
-    
-
+    return LenMsg4E ;
 }
 
 //-----------------------------------------------------------------------------
@@ -1023,6 +1022,48 @@ size_t  MSG4_new( FILE *log , uint8_t **msg4, const myKey_t *Ks , Nonce_t *fNa2 
 void  MSG4_receive( FILE *log , int fd , const myKey_t *Ks , Nonce_t *rcvd_fNa2 , Nonce_t *Nb )
 {
 
+    //  Check agains any NULL pointers in the arguments
+    if (!log || fd < 0 || !Ks || !rcvd_fNa2 || !Nb) {
+        fprintf( log , "One or more NULL pointers in arguments in MSG4_receive() "
+                       "... EXITING\n" );
+        fflush( log ) ;  fclose( log ) ;
+        exitError( "NULL pointers in arguments in MSG4_receive()" );
+    }
+
+    size_t LenMsg4;
+    // Get the LenMsg4 from the file descriptor
+    if (read(fd, &LenMsg4, LENSIZE) != LENSIZE)
+    {
+        fprintf( log , "Unable to receive all %zu bytes of the LenMsg4 "
+                       "in MSG4_receive() ... EXITING\n", LENSIZE);
+        
+        fflush( log ) ;  fclose( log ) ;   
+        exitError( "Unable to receive all bytes of the LenMsg4 in MSG4_receive()" );
+    }
+    // Msg4
+    if (read(fd, ciphertext, LenMsg4) != LenMsg4)
+    {
+        fprintf( log , "Unable to receive all %zu bytes of the Msg4Cipher "
+                       "in MSG4_receive() ... EXITING\n", LenMsg4);
+        
+        fflush( log ) ;  fclose( log ) ;   
+        exitError( "Unable to receive all bytes of the Msg4 in MSG4_receive()" );
+    }
+
+    fprintf( log ,"The following Encrypted MSG4 ( %lu bytes ) was received:\n" 
+                 , LenMsg4  );
+    BIO_dump_indent_fp( log , ciphertext , LenMsg4 , 4 ) ;   fprintf( log , "\n\n");
+    fflush( log ) ;
+
+    // Decrypt the message
+    size_t LenMsg4Plain = decrypt(ciphertext, LenMsg4, Ks->key, Ks->iv, decryptext);
+    uint8_t *Msg4D = decryptext; // The decrypted message
+
+    // rcvd_fNa2
+    memcpy(*rcvd_fNa2, Msg4D, NONCELEN);
+
+    // Nb
+    memcpy(*Nb, &Msg4D[NONCELEN], NONCELEN);
 
 }
 
@@ -1033,30 +1074,52 @@ void  MSG4_receive( FILE *log , int fd , const myKey_t *Ks , Nonce_t *rcvd_fNa2 
 // All other arguments have been initialized by caller
 // Returns the size of Message #5  in bytes
 
-/* size_t  MSG5_new( FILE *log , uint8_t **msg5, const myKey_t *Ks ,  Nonce_t *fNb )
+size_t  MSG5_new( FILE *log , uint8_t **msg5, const myKey_t *Ks ,  Nonce_t *fNb )
 {
-    size_t  LenMSG5cipher  ;
+    if ( !log || !msg5 || !Ks || !fNb ) {
+        fprintf( log , "One or more NULL pointers in arguments in MSG5_new() "
+                       "... EXITING\n" );
+        fflush( log ) ;  fclose( log ) ;
+        exitError( "NULL pointers in arguments in MSG5_new()" );
+    }
+
+    size_t  eLen ;
 
     // Construct MSG5 Plaintext  = {  f(Nb)  }
     // Use the global scratch buffer plaintext[] for MSG5 plaintext. Make sure it fits 
-
+    if (sizeof(plaintext) < NONCELEN) {
+        fprintf( log , "Unable to write all %zu bytes of the fNb "
+                       "in MSG5_new() ... EXITING\n", NONCELEN);
+        
+        fflush( log ) ;  fclose( log ) ;
+        exitError( "Unable to write all bytes of the fNb in MSG5_new()" );
+    }
+    memcpy (plaintext, &fNb[0], NONCELEN);
 
     // Now, encrypt( Ks , {plaintext} );
     // Use the global scratch buffer ciphertext[] to collect result. Make sure it fits.
-
+    eLen = encrypt(
+        plaintext, NONCELEN, Ks->key, Ks->iv, ciphertext);
 
     // Now allocate a buffer for the caller, and copy the encrypted MSG5 to it
-    *msg5 = malloc( ... ) ;
+    *msg5 = malloc( sizeof(uint8_t) * eLen ) ;
+    if ( !*msg5 ) {
+        fprintf( log , "Out of Memory allocating %lu bytes for msg5 in MSG5_new() "
+                       "... EXITING\n" , eLen );
+        fflush( log ) ;  fclose( log ) ;
+        exitError( "Out of Memory allocating msg5 in MSG5_new()" );
+    }
 
+    memcpy(*msg5, ciphertext, eLen);
 
     fprintf( log , "The following Encrypted MSG5 ( %lu bytes ) has been"
-                   " created by MSG5_new ():  \n" , LenMSG5cipher ) ;
-    BIO_dump_indent_fp( log , *msg5 , LenMSG5cipher , 4 ) ;    fprintf( log , "\n" ) ;    
-    fflush( log ) ;    
+                   " created by MSG5_new ():  \n" , eLen ) ;
+    BIO_dump_indent_fp( log , *msg5 , eLen , 4 ) ;    fprintf( log , "\n" ) ;    
+    fflush( log ) ;
 
-    return LenMSG5cipher ;
+    return eLen ;
 
-} */
+}
 
 //-----------------------------------------------------------------------------
 // Receive Message 5 by Basim from Amal
@@ -1065,25 +1128,54 @@ void  MSG4_receive( FILE *log , int fd , const myKey_t *Ks , Nonce_t *rcvd_fNa2 
 void  MSG5_receive( FILE *log , int fd , const myKey_t *Ks , Nonce_t *fNb )
 {
 
-    size_t    LenMSG5cipher ;
+    size_t    LenMSG5cipher = 0;
     
     // Read Len( Msg5 ) followed by reading Msg5 itself
     // Always make sure read() and write() succeed
     // Use the global scratch buffer ciphertext[] to receive encrypted MSG5.
     // Make sure it fits.
 
+    // Get the LenMsg5 from the file descriptor
+    if (!(read(fd, &LenMSG5cipher, LENSIZE) <= LENSIZE))
+    {
+        fprintf( log , "Unable to receive all %zu bytes of the LenMsg5 "
+                       "in MSG5_receive() ... EXITING\n", LENSIZE);
+        
+        fflush( log ) ;  fclose( log ) ;   
+        exitError( "Unable to receive all bytes of the LenMsg5 in MSG5_receive()" );
+    }
+    // Msg5
+    if (read(fd, ciphertext, LenMSG5cipher) != LenMSG5cipher)
+    {
+        fprintf( log , "Unable to receive all %zu bytes of the Msg5Cipher "
+                       "in MSG5_receive() ... EXITING\n", LenMSG5cipher);
+        
+        fflush( log ) ;  fclose( log ) ;   
+        exitError( "Unable to receive all bytes of the Msg5 in MSG5_receive()" );
+    }
+
 
     fprintf( log ,"The following Encrypted MSG5 ( %lu bytes ) has been received:\n" , LenMSG5cipher );
-
+    BIO_dump_indent_fp( log , ciphertext , LenMSG5cipher , 4 ) ;   fprintf( log , "\n");
+    fflush( log ) ;
 
     // Now, Decrypt MSG5 using Ks
     // Use the global scratch buffer decryptext[] to collect the results of decryption
     // Make sure it fits
 
+    if (sizeof(decryptext) < NONCELEN) {
+        fprintf( log , "Unable to write all %zu bytes of the decrypted MSG5 "
+                       "in MSG5_receive() ... EXITING\n", NONCELEN);
+        
+        fflush( log ) ;  fclose( log ) ;
+        exitError( "Unable to write all bytes of the decrypted MSG5 in MSG5_receive()" );
+    }
+    size_t LenMSG5decr = decrypt(
+        ciphertext, LenMSG5cipher, Ks->key, Ks->iv, decryptext);
 
     // Parse MSG5 into its components f( Nb )
 
-
+    memcpy(fNb, decryptext, LenMSG5decr);
 
 }
 
@@ -1096,4 +1188,6 @@ void     fNonce( Nonce_t r , Nonce_t n )
 {
     // Note that the nonces are store in Big-Endian byte order
     // This affects how you do arithmetice on the noces, e.g. when you add 1
+    // line converts to little endian, adds one, converts back to big endian
+    r[0] = htonl(ntohl(n[0]) + 1);
 }
