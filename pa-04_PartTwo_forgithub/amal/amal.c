@@ -151,31 +151,40 @@ int main ( int argc , char * argv[] )
     BANNER( log ) ;
 
     myKey_t Ks;
+    Nonce_t KDCNa;
     size_t lentktCipher;
     uint8_t *tktCipher;
 
     // The way I implemented this was kinda weird. Basically MSG2_receive() does all the work
     // including decryption, and this code just prints what it got back
 
-    MSG2_receive(log, fd_K2A, &Ka, &Ks, &IDb, &Na, &lentktCipher, &tktCipher);
+    MSG2_receive(log, fd_K2A, &Ka, &Ks, &IDb, &KDCNa, &lentktCipher, &tktCipher);
 
     fprintf(log, "Amal decrypted message 2 from the KDC into the following:\n");
 
     // Ks
-    fprintf(log, "    Ks { Key , IV } (%lu bytes ) is:\n", KEYSIZE);
+    fprintf(log, "    Ks { Key , IV } (%lu Bytes ) is:\n", KEYSIZE);
     BIO_dump_indent_fp(log, &Ks, KEYSIZE, 4);
     fprintf(log, "\n");
     fflush(log);
 
     // IDb
-    fprintf(log, "    IDb (%lu bytes):\n", strlen(IDb) + 1);
+    fprintf(log, "    IDb (%lu Bytes):", strlen(IDb) + 1);
+    if (strlen(IDb) == 15 && (strncmp(IDb, "Basim is Smiley", 15) == 0))
+    {
+        fprintf(log, "   ..... MATCH\n");
+    }
     BIO_dump_indent_fp(log, IDb, strlen(IDb) + 1, 4);
     fprintf(log, "\n");
     fflush(log);
 
     // Na
-    fprintf(log, "    Recieved copy of Na (%lu bytes):\n", NONCELEN);
-    BIO_dump_indent_fp(log, Na, NONCELEN, 4);
+    fprintf(log, "    Received Copy of Na (%lu bytes):", NONCELEN);
+    if (KDCNa[0] == Na[0])
+        fprintf(log, "    >>>> VALID\n");
+    else
+        fprintf(log, "    >>>> INVALID\n");
+    BIO_dump_indent_fp(log, KDCNa, NONCELEN, 4);
     fprintf(log, "\n");
     fflush(log);
 
@@ -282,4 +291,3 @@ end_:
     fclose( log ) ;
     return 0 ;
 }
-
