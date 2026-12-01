@@ -266,7 +266,8 @@ int main ( int argc , char * argv[] )
 
     LenMsg5 = MSG5_new(log, &msg5, &Ks, &fNb);
 
-    // Send MSG5 to Basim via pipe
+    // Send MSG5 to Basim via pipe... length FIRST.
+    write(fd_A2B, &LenMsg5, LENSIZE);
     write(fd_A2B, msg5, LenMsg5);
     fprintf(log, "Amal sent Message 5 ( %lu bytes ) to Basim\n", LenMsg5);
     fflush(log);
